@@ -152,7 +152,6 @@ const EDGES = [[0,1],[0,2],[1,3],[2,4],[5,6],[5,7],[7,9],[6,8],[8,10],[5,11],[6,
 const mapIndex = COCO.map(x=>x[1]);
 const names = {knee:"原地抬腿",arm:"手臂伸展",sit:"坐站運動"};
 let landmarker=null, stream=null, running=false, lastVideoTime=-1, raf=0, selected="knee", reps=0, phase="down", lastCountAt=0, lastFeedback="";
-// 原地抬腿以使用者自然站立時的膝蓋位置作為個人基準。
 let kneeBaseline={left:null,right:null}, baselineSamples={left:[],right:[]}, kneeBaselineReady=false;
 
 let speechRecognition = null;
@@ -220,9 +219,11 @@ function setExercise(ex){
  $("currentExercise").textContent=names[ex];
  document.querySelectorAll(".exercise").forEach(b=>b.classList.toggle("selected",b.dataset.ex===ex));
  setFeedback(ex==="knee"?"站穩並扶著穩固椅背。系統會先記錄您的自然站立膝蓋位置，抬高約 0.4 個大腿長即可計次，不必勉強抬高。":ex==="arm"?"肩膀放鬆，手臂向上伸展至舒適高度，再慢慢放下，避免疼痛。":"使用穩固、有靠背的椅子，雙腳踩穩，必要時扶手或請家人陪同。");
- if(typeof speak==="function") speak("目前選擇"+names[ex]+"。"+$("feedback").textContent);
 }
-document.querySelectorAll(".exercise").forEach(b=>b.addEventListener("click",()=>setExercise(b.dataset.ex)));
+document.querySelectorAll(".exercise").forEach(b=>b.addEventListener("click",()=>{
+ setExercise(b.dataset.ex);
+ speak("目前選擇"+names[b.dataset.ex]+"。"+$("feedback").textContent);
+}));
 document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>{
  document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===b));
  document.querySelectorAll(".panel").forEach(x=>x.classList.toggle("active",x.id===b.dataset.tab));
@@ -244,7 +245,6 @@ function countRep(lm){
  const now=performance.now(); if(now-lastCountAt<650)return;
  let message="",trigger=false;
  if(selected==="knee"){
-   // 以膝蓋—髖部距離估算大腿長度；站穩時先收集個人基準。
    const sides=[
      {key:"left",hip:23,knee:25,ankle:27},
      {key:"right",hip:24,knee:26,ankle:28}
@@ -253,7 +253,6 @@ function countRep(lm){
      if(!kneeBaseline[s.key] && visible(lm,s.hip)&&visible(lm,s.knee)&&visible(lm,s.ankle)){
        const legAngle=getPoseAngle(lm,s.hip,s.knee,s.ankle);
        const thighLength=Math.hypot(lm[s.hip].x-lm[s.knee].x,lm[s.hip].y-lm[s.knee].y);
-       // 只有接近自然站直的腿才納入基準，避免把抬腿姿勢當成起始位置。
        if(legAngle!==null && legAngle>150 && thighLength>0.035){
          baselineSamples[s.key].push({kneeY:lm[s.knee].y,thighLength});
          if(baselineSamples[s.key].length>=12){
@@ -301,16 +300,17 @@ function countRep(lm){
    if(trunk!==null&&trunk<45)message="請避免過度前傾，動作放慢並注意平衡。";
  }
  setFeedback(message);
- if(trigger){reps++;lastCountAt=now;$("count").textContent=reps;updateSaveButton();daily[dateKey()]=todayCount()+1;localStorage.setItem("silver_daily",JSON.stringify(daily));updateProgress();
-   if(reps%5===0) speak("做得很好！本次已完成"+reps+"次，請記得保持呼吸並注意平衡。");
+ if(trigger){
+   reps++;lastCountAt=now;$("count").textContent=reps;updateSaveButton();
+   daily[dateKey()]=todayCount()+1;localStorage.setItem("silver_daily",JSON.stringify(daily));updateProgress();
+   speak("第"+reps+"次完成！");
+   if(reps%5===0) setTimeout(()=>speak("做得很好！本次已完成"+reps+"次，請記得保持呼吸並注意平衡。"),1200);
  }
 }
 function drawPose(lm){
  const w=canvas.width=video.videoWidth, h=canvas.height=video.videoHeight;
  ctx.clearRect(0,0,w,h);
  const good=i=>visible(lm,i);
- // 攝影機畫面由 video 的 CSS 鏡像；Canvas 不再鏡像，
- // 因此在繪製骨架時自行反轉 X 座標，文字就能保持正常閱讀方向。
  const screenX=i=>(1-lm[i].x)*w;
  ctx.lineWidth=Math.max(3,w/240);ctx.strokeStyle="#58e0ae";ctx.fillStyle="#ffcf70";
  EDGES.forEach(([a,b])=>{
@@ -325,7 +325,6 @@ function drawPose(lm){
    ctx.font=`bold ${Math.max(13,w/65)}px sans-serif`;
    ctx.fillStyle="#ffffff";ctx.strokeStyle="#173b32";ctx.lineWidth=3;
    const label=`${idx} ${name}`;
-   // Canvas 本身沒有鏡像，直接正常繪製文字。
    ctx.textAlign="left";
    const labelX=Math.min(Math.max(4,x+8),Math.max(4,w-ctx.measureText(label).width-4));
    ctx.strokeText(label,labelX,y-8);
@@ -388,7 +387,6 @@ $("saveSession").onclick=()=>{
  const savedCount=reps;
  sessions.unshift({date:new Date().toLocaleString("zh-TW"),exercise:names[selected],count:savedCount});
  sessions=sessions.slice(0,100);localStorage.setItem("silver_sessions",JSON.stringify(sessions));
- // 儲存成功後立即歸零並停用按鈕，避免同一批次數被重複儲存。
  reps=0;phase="down";$("count").textContent="0";updateProgress();updateSaveButton();
  $("saveStatus").textContent=`已儲存：${names[selected]} ${savedCount} 次；本次計數已歸零。`;renderHistory();
 };
